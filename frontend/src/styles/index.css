@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --base: 253 248 244;
+  --panel: 255 252 249;
+  --elev: 249 238 230;
+  --line: 232 208 192;
+  --main: 38 20 12;
+  --muted: 122 86 64;
+  --accent: 232 106 36;
+  --accent2: 245 158 76;
+}
+.dark {
+  --base: 20 12 7;
+  --panel: 29 18 12;
+  --elev: 42 25 16;
+  --line: 74 44 29;
+  --main: 247 243 239;
+  --muted: 184 163 150;
+  --accent: 232 106 36;
+  --accent2: 244 140 66;
+}
+html, body, #root { height: 100%; }
+body {
+  @apply bg-base text-main font-sans antialiased;
+  background-image:
+    radial-gradient(900px 500px at 85% -10%, rgb(var(--accent) / 0.16), transparent 60%),
+    radial-gradient(700px 400px at -10% 110%, rgb(var(--accent2) / 0.11), transparent 60%);
+  background-attachment: fixed;
+}
+textarea,
+input {
+  color: rgb(var(--main));
+}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgb(var(--line)); border-radius: 8px; }
+
+.btn-icon { @apply inline-flex h-9 w-9 items-center justify-center rounded-xl text-muted transition hover:bg-elev hover:text-main disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted; }
+.gradient-text { background-image: linear-gradient(90deg, rgb(var(--accent)), rgb(var(--accent2))); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* Markdown content */
+.md { @apply text-[15px] leading-7; }
+.md > * + * { @apply mt-3; }
+.md h1 { @apply text-xl font-semibold; } .md h2 { @apply text-lg font-semibold; } .md h3 { @apply font-semibold; }
+.md ul { @apply list-disc pl-6; } .md ol { @apply list-decimal pl-6; } .md li + li { @apply mt-1; }
+.md a { @apply text-accent2 underline underline-offset-2; }
+.md blockquote { @apply border-l-2 border-accent pl-4 text-muted; }
+.md :not(pre) > code { @apply rounded-md bg-elev px-1.5 py-0.5 font-mono text-[13px]; }
+.md table { @apply w-full border-collapse text-sm; }
+.md th, .md td { @apply border border-line px-3 py-1.5 text-left; }
+.md th { @apply bg-elev; }
+.md pre code.hljs { @apply bg-transparent p-0; }
