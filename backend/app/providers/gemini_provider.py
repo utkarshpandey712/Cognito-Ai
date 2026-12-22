@@ -4,8 +4,16 @@ from collections.abc import AsyncIterator
 import os
 import re
 
-from app.providers.base import (BaseProvider, ChatMessage, ModelInfo, ProviderError, StreamChunk, Usage,
-                                error_from_response, iter_sse)
+from app.providers.base import (
+    BaseProvider,
+    ChatMessage,
+    ModelInfo,
+    ProviderError,
+    StreamChunk,
+    Usage,
+    error_from_response,
+    iter_sse,
+)
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 _EXCLUDE = (
@@ -23,6 +31,11 @@ _EXCLUDE = (
 )
 _ALLOWED_PREFIXES = ("gemini", "deep-research")
 _DATA_URL_RE = re.compile(r"^data:([^;]+);base64,(.+)$", re.DOTALL)
+_DEFAULT_FALLBACK_MODELS = (
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+)
 
 
 def _normalize_inline_data(mime_type: str | None, data: str) -> dict | None:
@@ -34,7 +47,6 @@ def _normalize_inline_data(mime_type: str | None, data: str) -> dict | None:
     if match:
         detected_mime = detected_mime or match.group(1).strip()
         raw = match.group(2).strip()
-    # Validate base64 padding/syntax without altering payload
     try:
         base64.b64decode(raw, validate=True)
     except Exception:
@@ -81,13 +93,11 @@ def _build_payload(
         for m in messages
     ]
 
-    # Collect image attachments (from ChatMessage.attachments or direct kwargs)
     image_parts = _extract_attachments_from_messages(messages)
     direct_inline = _normalize_inline_data(mime_type, image_base64 or "") if image_base64 else None
     if direct_inline:
         image_parts.append({"inline_data": direct_inline})
 
-    # Inject PDF / Web context + Image parts into the last user turn (or create one)
     context_blocks: list[str] = []
     if web_context and web_context.strip():
         context_blocks.append(f"[Web Research Context]\n{web_context.strip()}")
@@ -125,18 +135,27 @@ def _build_payload(
     if system and not omit_system_instruction:
         payload["systemInstruction"] = {"parts": [{"text": system}]}
 
-    # Feature 8: Live Web Access via Gemini Search grounding
     if web_search and not omit_tools:
         payload["tools"] = [{"google_search": {}}]
 
     return payload
 
 
+def _parse_fallback_models() -> list[str]:
+    raw_env = os.getenv("GEMINI_FALLBACK_MODELS", "")
+    models = [
+        item.removeprefix("models/").strip()
+        for item in raw_env.split(",")
+        if item.strip()
+    ]
+    return models or list(_DEFAULT_FALLBACK_MODELS)
+
+
 class GeminiProvider(BaseProvider):
     name, label = "gemini", "Google Gemini"
 
-    def _headers(self) -> dict:  # key in a header, never in the URL (URLs end up in logs)
-        return {"x-goog-api-key": self._key}
+    def _headers(self) -> dict:
+        return {"x-goog-api-key": (self._key or "").strip()}
 
     async def _list_models(self) -> list[ModelInfo]:
         out: list[ModelInfo] = []
@@ -145,9 +164,11 @@ class GeminiProvider(BaseProvider):
             data = await self._get_json(f"{BASE}/models", self._headers(), params)
             for m in data.get("models", []):
                 mid = str(m.get("name", "")).removeprefix("models/")
-                if (any(mid.startswith(prefix) for prefix in _ALLOWED_PREFIXES)
-                        and "generateContent" in m.get("supportedGenerationMethods", [])
-                        and not any(x in mid for x in _EXCLUDE)):
+                if (
+                    any(mid.startswith(prefix) for prefix in _ALLOWED_PREFIXES)
+                    and "generateContent" in m.get("supportedGenerationMethods", [])
+                    and not any(x in mid for x in _EXCLUDE)
+                ):
                     out.append(ModelInfo(id=mid, label=m.get("displayName") or mid))
             token = data.get("nextPageToken")
             if not token:
@@ -174,19 +195,20 @@ class GeminiProvider(BaseProvider):
             .strip()
         )
         requested = (model or "").removeprefix("models/").strip()
+
         candidates: list[str] = []
-        for candidate in (requested, default_model):
+        for candidate in (requested, default_model, *_parse_fallback_models()):
             if candidate and not candidate.startswith("antigravity") and candidate not in candidates:
                 candidates.append(candidate)
 
         if not candidates:
-            candidates = [default_model]
+            candidates = ["gemini-2.5-flash"]
 
         last_err: Exception | None = None
         for idx, candidate_model in enumerate(candidates):
             omit_sys = False
             omit_tools = False
-            usage = None
+            usage: Usage | None = None
             url = f"{BASE}/models/{candidate_model}:streamGenerateContent"
 
             for attempt in range(3):
@@ -203,7 +225,11 @@ class GeminiProvider(BaseProvider):
                     omit_tools=omit_tools,
                 )
                 async with self.client.stream(
-                    "POST", url, params={"alt": "sse"}, headers=self._headers(), json=payload
+                    "POST",
+                    url,
+                    params={"alt": "sse"},
+                    headers=self._headers(),
+                    json=payload,
                 ) as resp:
                     if resp.status_code == 429 and attempt < 2:
                         await asyncio.sleep(1.5 * (attempt + 1))
@@ -221,15 +247,28 @@ class GeminiProvider(BaseProvider):
                                 True,
                             )
 
-                        if resp.status_code == 400 and "Developer instruction is not enabled" in body_text and not omit_sys:
+                        if (
+                            resp.status_code == 400
+                            and "Developer instruction is not enabled" in body_text
+                            and not omit_sys
+                        ):
                             omit_sys = True
                             continue
 
-                        if resp.status_code == 400 and web_search and not omit_tools and ("google_search" in body_text or "Tool" in body_text or "Search grounding" in body_text):
+                        if (
+                            resp.status_code == 400
+                            and web_search
+                            and not omit_tools
+                            and (
+                                "google_search" in body_text
+                                or "Tool" in body_text
+                                or "Search grounding" in body_text
+                            )
+                        ):
                             omit_tools = True
                             continue
 
-                        if resp.status_code == 404 and idx + 1 < len(candidates):
+                        if resp.status_code in (403, 404) and idx + 1 < len(candidates):
                             last_err = error_from_response(self.name, self.label, resp.status_code, raw_body)
                             break
 
@@ -254,12 +293,11 @@ class GeminiProvider(BaseProvider):
                         if obj is None:
                             continue
                         if "error" in obj:
-                            raise ProviderError(
-                                self.name,
-                                "provider_error",
-                                f"{self.label} me response generate karte waqt ek samasya aayi. Kripya dobara try karein.",
-                                True,
+                            err_obj = obj.get("error") if isinstance(obj.get("error"), dict) else {}
+                            err_msg = err_obj.get("message") or (
+                                f"{self.label} me response generate karte waqt ek samasya aayi. Kripya dobara try karein."
                             )
+                            raise ProviderError(self.name, "provider_error", err_msg, True)
                         if (obj.get("promptFeedback") or {}).get("blockReason") and not obj.get("candidates"):
                             raise ProviderError(
                                 self.name,
@@ -268,10 +306,10 @@ class GeminiProvider(BaseProvider):
                             )
                         if obj.get("usageMetadata"):
                             u = obj["usageMetadata"]
-                            usage = Usage(
-                                u.get("promptTokenCount", 0),
-                                u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0),
-                            )
+                            prompt_tokens = u.get("promptTokenCount") or 0
+                            cand_tokens = u.get("candidatesTokenCount") or 0
+                            thought_tokens = u.get("thoughtsTokenCount") or 0
+                            usage = Usage(prompt_tokens, cand_tokens + thought_tokens)
                         for cand in obj.get("candidates") or []:
                             for part in (cand.get("content") or {}).get("parts") or []:
                                 if part.get("text") and not part.get("thought"):
