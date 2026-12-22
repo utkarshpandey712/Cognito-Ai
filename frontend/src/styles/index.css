@@ -12,6 +12,7 @@
   --accent: 232 106 36;
   --accent2: 245 158 76;
 }
+
 .dark {
   --base: 20 12 7;
   --panel: 29 18 12;
@@ -22,7 +23,15 @@
   --accent: 232 106 36;
   --accent2: 244 140 66;
 }
-html, body, #root { height: 100%; }
+
+html,
+body,
+#root {
+  height: 100%;
+  max-width: 100%;
+  overflow-x: clip;
+}
+
 body {
   @apply bg-base text-main font-sans antialiased;
   background-image:
@@ -30,25 +39,132 @@ body {
     radial-gradient(700px 400px at -10% 110%, rgb(var(--accent2) / 0.11), transparent 60%);
   background-attachment: fixed;
 }
-textarea,
-input {
-  color: rgb(var(--main));
-}
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: rgb(var(--line)); border-radius: 8px; }
 
-.btn-icon { @apply inline-flex h-9 w-9 items-center justify-center rounded-xl text-muted transition hover:bg-elev hover:text-main disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted; }
-.gradient-text { background-image: linear-gradient(90deg, rgb(var(--accent)), rgb(var(--accent2))); -webkit-background-clip: text; background-clip: text; color: transparent; }
+textarea,
+input,
+select {
+  color: rgb(var(--main));
+  max-width: 100%;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--line));
+  border-radius: 8px;
+}
+
+.btn-icon {
+  @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted transition hover:bg-elev hover:text-main disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted;
+}
+
+.gradient-text {
+  background-image: linear-gradient(90deg, rgb(var(--accent)), rgb(var(--accent2)));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Mobile-safe modal & split-settings helpers */
+.settings-shell {
+  width: min(960px, calc(100vw - 16px));
+  max-height: 90dvh;
+  overflow: hidden;
+}
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+
+.settings-sidebar {
+  display: flex;
+  flex-direction: row;
+  gap: 6px;
+  overflow-x: auto;
+  flex-shrink: 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.settings-content {
+  min-width: 0;
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.settings-row > :first-child {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.settings-row :is(button, input, [role="switch"]) {
+  flex-shrink: 0;
+}
+
+.settings-header-title {
+  color: rgb(var(--main));
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toggle-track {
+  background-color: rgb(var(--line));
+}
+
+.toggle-track[data-checked="true"],
+.toggle-track[aria-checked="true"] {
+  background-color: rgb(var(--accent));
+}
+
+@media (min-width: 768px) {
+  .settings-body {
+    flex-direction: row;
+  }
+
+  .settings-sidebar {
+    flex-direction: column;
+    width: 240px;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+}
 
 /* Markdown content */
-.md { @apply text-[15px] leading-7; }
+.md {
+  @apply text-[15px] leading-7;
+  overflow-wrap: anywhere;
+}
 .md > * + * { @apply mt-3; }
-.md h1 { @apply text-xl font-semibold; } .md h2 { @apply text-lg font-semibold; } .md h3 { @apply font-semibold; }
-.md ul { @apply list-disc pl-6; } .md ol { @apply list-decimal pl-6; } .md li + li { @apply mt-1; }
+.md h1 { @apply text-xl font-semibold; }
+.md h2 { @apply text-lg font-semibold; }
+.md h3 { @apply font-semibold; }
+.md ul { @apply list-disc pl-6; }
+.md ol { @apply list-decimal pl-6; }
+.md li + li { @apply mt-1; }
 .md a { @apply text-accent2 underline underline-offset-2; }
 .md blockquote { @apply border-l-2 border-accent pl-4 text-muted; }
 .md :not(pre) > code { @apply rounded-md bg-elev px-1.5 py-0.5 font-mono text-[13px]; }
-.md table { @apply w-full border-collapse text-sm; }
-.md th, .md td { @apply border border-line px-3 py-1.5 text-left; }
+.md table { @apply block w-full max-w-full overflow-x-auto border-collapse text-sm; }
+.md th,
+.md td { @apply border border-line px-3 py-1.5 text-left; }
 .md th { @apply bg-elev; }
+.md pre { @apply max-w-full overflow-x-auto; }
 .md pre code.hljs { @apply bg-transparent p-0; }
